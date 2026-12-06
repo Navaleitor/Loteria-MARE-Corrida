@@ -9,7 +9,8 @@ y avisa la **bonita** de cada jugador: «La Estrella. ¡Bonita de Ana!».
 
 1. En **Jugadores y su bonita**, escribe el nombre y elige su carta bonita. Agrega a todos.
 2. Toca **Comenzar corrida**. La app baraja y canta una carta cada *N* segundos (lo ajustas en *Tiempo entre cartas*).
-3. Si sale la bonita de alguien, la app lo dice en voz alta y lo marca en amarillo.
+3. La **primera bonita** que salga en la corrida, sea de quien sea, se dice en voz alta y se marca en amarillo.
+   Las bonitas que salgan después ya no se anuncian. En cada corrida nueva vuelve a contar desde cero.
 4. Cuando alguien grite, toca **¡Lotería!**: la baraja se detiene y puedes revisar el tablero de **Cartas salidas**.
    - **Nueva corrida**: vuelve a barajar desde cero.
    - **Fue falsa, seguir**: continúa donde iba.

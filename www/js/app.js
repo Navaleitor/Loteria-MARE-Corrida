@@ -23,6 +23,7 @@
   var jugadores = guardado.get("jugadores", []);
   var conf = { vel: guardado.get("vel", 4), rate: guardado.get("rate", 1), auto: guardado.get("auto", true), dNum: guardado.get("dNum", false), voz: guardado.get("voz", "") };
   var mazo = [], pos = -1, corriendo = false, pausa = false, bloqueado = false, timer = null, turno = 0;
+  var bonitaPos = -1; // posición de la carta donde salió la primera bonita de la corrida (solo esa se anuncia)
 
   /* ------------------------------ plugins nativos ------------------------------ */
   var Cap = window.Capacitor;
@@ -93,8 +94,14 @@
     } else setTimeout(listo, 1200);
   }
 
+  // Dueños de la bonita de la carta en la posición p, pero solo si es la primera bonita de la corrida.
+  function duenos(p) {
+    if (p < 0 || (bonitaPos >= 0 && bonitaPos !== p)) return [];
+    var i = mazo[p];
+    return jugadores.filter(function (j) { return j.b === i; }).map(function (j) { return j.n; });
+  }
   function frase(i) {
-    var due = jugadores.filter(function (j) { return j.b === i; }).map(function (j) { return j.n; });
+    var due = duenos(pos);
     var t = (conf.dNum ? (i + 1) + ". " : "") + CARTAS[i] + ".";
     if (due.length) t += " ¡Bonita de " + lista(due) + "!";
     return t;
@@ -108,12 +115,12 @@
     } else {
       $("cImg").src = img(i); $("cImg").alt = CARTAS[i]; $("cImg").hidden = false; $("dorso").hidden = true;
       $("nom").textContent = (i + 1) + " · " + CARTAS[i];
-      var due = jugadores.filter(function (j) { return j.b === i; }).map(function (j) { return j.n; });
+      var due = duenos(pos);
       $("bon").textContent = due.length ? "Bonita de " + lista(due) : "";
       if (animar) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
     }
     var lis = document.querySelectorAll(".jug li");
-    for (var k = 0; k < lis.length; k++) lis[k].classList.toggle("hit", i != null && +lis[k].dataset.b === i);
+    for (var k = 0; k < lis.length; k++) lis[k].classList.toggle("hit", i != null && pos === bonitaPos && +lis[k].dataset.b === i);
   }
   function pintarTablero() {
     var salidas = {}, ult = pos >= 0 ? mazo[pos] : -1;
@@ -145,12 +152,13 @@
     if (pos >= TOTAL - 1) { terminar("Se acabó la baraja. ¿Nadie hizo lotería?"); decir("Se acabó la baraja."); return; }
     pos++;
     var i = mazo[pos], t = ++turno;
+    if (bonitaPos < 0 && jugadores.some(function (j) { return j.b === i; })) bonitaPos = pos;
     mostrar(i, true); pintarTablero(); botones();
     estado("Carta " + (pos + 1) + " de " + TOTAL);
     decir(frase(i), function () { programarSiguiente(t); });
   }
   function comenzar() {
-    mazo = barajar(); pos = -1; corriendo = true; pausa = false;
+    mazo = barajar(); pos = -1; bonitaPos = -1; corriendo = true; pausa = false;
     bloquear(true); mantenerDespierto(true); $("mLot").classList.remove("show");
     cantar();
   }
@@ -213,6 +221,7 @@
   $("bUndo").onclick = function () {
     if (pos < 1) return;
     detener(); pos--; pausa = true;
+    if (pos < bonitaPos) bonitaPos = -1;
     mostrar(mazo[pos], true); pintarTablero(); botones();
     estado("En pausa · carta " + (pos + 1) + " de " + TOTAL);
   };
