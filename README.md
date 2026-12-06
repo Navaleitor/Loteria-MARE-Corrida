@@ -7,7 +7,8 @@ y avisa la **bonita** de cada jugador: «La Estrella. ¡Bonita de Ana!».
 
 ## Cómo se usa
 
-1. En **Jugadores y su bonita**, escribe el nombre y elige su carta bonita. Agrega a todos.
+1. En **Jugadores y su bonita**, escribe el nombre y elige su carta bonita. Puedes buscarla en la lista o
+   escribirla en *Escribe la carta*: sirve el nombre o el número, sin importar acentos (`estrella`, `catrin`, `35`). Agrega a todos.
 2. Toca **Comenzar corrida**. La app baraja y canta una carta cada *N* segundos (lo ajustas en *Tiempo entre cartas*).
 3. La **primera bonita** que salga en la corrida, sea de quien sea, se dice en voz alta y se marca en amarillo.
    Las bonitas que salgan después ya no se anuncian. En cada corrida nueva vuelve a contar desde cero.

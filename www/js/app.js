@@ -188,12 +188,41 @@
   }
 
   /* ------------------------------ eventos ------------------------------ */
+  /* Buscar la bonita escribiendo: por nombre (sin acentos ni "el/la/las") o por número. */
+  function normal(s) { return String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim(); }
+  var NOMBRES = CARTAS.map(function (n) { return normal(n).replace(/^(el|la|las|los) /, ""); });
+  function buscarCartas(q) {
+    q = normal(q).replace(/^(el|la|las|los) /, "");
+    var todas = CARTAS.map(function (_, i) { return i; });
+    if (!q) return todas;
+    if (/^\d+$/.test(q)) { var n = +q; return n >= 1 && n <= TOTAL ? [n - 1] : []; }
+    var empiezan = todas.filter(function (i) { return NOMBRES[i].indexOf(q) === 0; });
+    var contienen = todas.filter(function (i) { return NOMBRES[i].indexOf(q) > 0; });
+    return empiezan.concat(contienen);
+  }
+  function filtrarBonita() {
+    var actual = +$("jBon").value, idx = buscarCartas($("jBus").value), sel = $("jBon");
+    sel.innerHTML = idx.map(function (i) { return "<option value='" + i + "'>" + (i + 1) + ". " + CARTAS[i] + "</option>"; }).join("");
+    if (idx.length) sel.value = $("jBus").value.trim() ? idx[0] : (idx.indexOf(actual) >= 0 ? actual : idx[0]);
+    var nada = !idx.length;
+    $("jSin").hidden = !nada; $("jAdd").disabled = nada || bloqueado; sel.disabled = nada || bloqueado;
+    vistaBonita();
+  }
+  function vistaBonita() {
+    var v = $("jBon").value;
+    $("jPrev").hidden = v === ""; if (v !== "") $("jPrev").src = img(+v);
+  }
+  $("jBus").addEventListener("input", filtrarBonita);
+  $("jBus").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); $("jBus").blur(); } });
+  $("jBon").addEventListener("change", vistaBonita);
+
   $("fAdd").addEventListener("submit", function (e) {
     e.preventDefault();
     var n = $("jNom").value.trim();
-    if (!n || bloqueado) return;
+    if (!n) { $("jNom").focus(); return; }
+    if (bloqueado || $("jBon").value === "") return;
     jugadores.push({ n: n, b: +$("jBon").value });
-    $("jNom").value = ""; pintarJugadores(); $("jNom").focus();
+    $("jNom").value = ""; $("jBus").value = ""; filtrarBonita(); pintarJugadores(); $("jNom").focus();
   });
   $("jug").addEventListener("change", function (e) {
     var k = e.target.dataset.k;
@@ -258,7 +287,7 @@
     for (var i = 0; i < 30; i++) html += "<span class='bandera' style='color:" + COLORES_PAPEL[i % COLORES_PAPEL.length] + "'><svg viewBox='0 0 60 72' fill='currentColor'><use href='#bandera'></use></svg></span>";
     cont.innerHTML = html;
   })();
-  $("jBon").innerHTML = opciones(34);
+  $("jBon").innerHTML = opciones(34); vistaBonita();
   cargarVoces();
   if (synth && "onvoiceschanged" in synth) synth.onvoiceschanged = cargarVoces;
   mostrar(null); pintarTablero(); pintarJugadores(); botones();
