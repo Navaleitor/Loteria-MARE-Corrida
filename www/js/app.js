@@ -1,0 +1,257 @@
+/* Loterías Mare · Cantor
+   Canta la baraja de 54 cartas y avisa la bonita de cada jugador.
+   Funciona sin internet: en la app usa la voz nativa del teléfono (plugin TextToSpeech);
+   en un navegador usa speechSynthesis. */
+(function () {
+  "use strict";
+
+  var CARTAS = ["El Gallo", "El Diablito", "La Dama", "El Catrín", "El Paraguas", "La Sirena", "La Escalera", "La Botella", "El Barril", "El Árbol", "El Melón", "El Valiente", "El Gorrito", "La Muerte", "La Pera", "La Bandera", "El Bandolón", "El Violoncello", "La Garza", "El Pájaro", "La Mano", "La Bota", "La Luna", "El Cotorro", "El Borracho", "El Negrito", "El Corazón", "La Sandía", "El Tambor", "El Camarón", "Las Jaras", "El Músico", "La Araña", "El Soldado", "La Estrella", "El Cazo", "El Mundo", "El Apache", "El Nopal", "El Alacrán", "La Rosa", "La Calavera", "La Campana", "El Cantarito", "El Venado", "El Sol", "La Corona", "La Chalupa", "El Pino", "El Pescado", "La Palma", "La Maceta", "El Arpa", "La Rana"];
+  var COLORES_PAPEL = ["#e4007c", "#f7941d", "#ffc20e", "#00a651", "#00a3ad", "#6b2c91", "#d7263d"];
+  var TOTAL = CARTAS.length;
+
+  function $(id) { return document.getElementById(id); }
+  function img(i) { return "img/" + (i + 1) + ".jpg"; }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function lista(a) { return a.length < 2 ? (a[0] || "") : a.slice(0, -1).join(", ") + " y " + a[a.length - 1]; }
+
+  var guardado = {
+    get: function (k, d) { try { var v = localStorage.getItem("mare_" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem("mare_" + k, JSON.stringify(v)); } catch (e) {} }
+  };
+
+  /* ------------------------------ estado ------------------------------ */
+  var jugadores = guardado.get("jugadores", []);
+  var conf = { vel: guardado.get("vel", 4), rate: guardado.get("rate", 1), auto: guardado.get("auto", true), dNum: guardado.get("dNum", false), voz: guardado.get("voz", "") };
+  var mazo = [], pos = -1, corriendo = false, pausa = false, bloqueado = false, timer = null, turno = 0;
+
+  /* ------------------------------ plugins nativos ------------------------------ */
+  var Cap = window.Capacitor;
+  var nativo = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+  function plugin(nombre) {
+    if (!nativo) return null;
+    return (Cap.Plugins && Cap.Plugins[nombre]) || (Cap.registerPlugin ? Cap.registerPlugin(nombre) : null);
+  }
+  var TTS = plugin("TextToSpeech");
+  var Despierto = plugin("KeepAwake");
+  function mantenerDespierto(si) {
+    try {
+      if (Despierto) { si ? Despierto.keepAwake() : Despierto.allowSleep(); }
+      else if (si && navigator.wakeLock) { navigator.wakeLock.request("screen").catch(function () {}); }
+    } catch (e) {}
+  }
+
+  /* ------------------------------ voz ------------------------------ */
+  var synth = !TTS && window.speechSynthesis ? window.speechSynthesis : null;
+  var voces = []; // {nombre, lang, idx}
+
+  function ordenarVoces(v) {
+    var pref = function (l) { l = (l || "").toLowerCase().replace("_", "-"); return l === "es-mx" ? 0 : l === "es-us" ? 1 : l.indexOf("es") === 0 ? 2 : 9; };
+    return v.filter(function (x) { return pref(x.lang) < 9; }).sort(function (a, b) { return pref(a.lang) - pref(b.lang); });
+  }
+  function pintarVoces() {
+    var sel = $("voz");
+    if (!voces.length) { sel.innerHTML = "<option value=''>Voz en español del teléfono</option>"; return; }
+    sel.innerHTML = voces.map(function (v, k) { return "<option value='" + k + "'>" + esc(v.nombre) + " (" + esc(v.lang) + ")</option>"; }).join("");
+    var k = voces.findIndex(function (v) { return v.nombre === conf.voz; });
+    sel.value = k >= 0 ? k : 0;
+  }
+  function cargarVoces() {
+    if (TTS) {
+      TTS.getSupportedVoices().then(function (r) {
+        voces = ordenarVoces((r.voices || []).map(function (v, i) { return { nombre: v.name, lang: v.lang, idx: i }; }));
+        pintarVoces();
+      }).catch(pintarVoces);
+    } else if (synth) {
+      var todas = synth.getVoices();
+      voces = ordenarVoces(todas.map(function (v, i) { return { nombre: v.name, lang: v.lang, idx: i, v: v }; }));
+      pintarVoces();
+    } else pintarVoces();
+  }
+  function vozElegida() { return voces[+$("voz").value] || null; }
+
+  function callar() {
+    try { if (TTS) TTS.stop(); else if (synth) synth.cancel(); } catch (e) {}
+  }
+  // Habla y llama a fin() cuando termina (o si falla). El "turno" evita que una voz vieja dispare la siguiente carta.
+  function decir(texto, fin) {
+    var hecho = false;
+    var listo = function () { if (!hecho) { hecho = true; clearTimeout(red); if (fin) fin(); } };
+    var red = setTimeout(listo, texto.length * 120 / conf.rate + 2500); // por si el sistema nunca avisa
+    var v = vozElegida();
+    if (TTS) {
+      callar();
+      var op = { text: texto, lang: v ? v.lang : "es-MX", rate: conf.rate, pitch: 1, volume: 1, category: "playback", queueStrategy: 0 };
+      if (v) op.voice = v.idx;
+      TTS.speak(op).then(listo, listo);
+    } else if (synth) {
+      synth.cancel();
+      var u = new SpeechSynthesisUtterance(texto);
+      u.lang = v ? v.lang : "es-MX"; u.rate = conf.rate;
+      if (v && v.v) u.voice = v.v;
+      u.onend = listo; u.onerror = listo;
+      synth.speak(u);
+    } else setTimeout(listo, 1200);
+  }
+
+  function frase(i) {
+    var due = jugadores.filter(function (j) { return j.b === i; }).map(function (j) { return j.n; });
+    var t = (conf.dNum ? (i + 1) + ". " : "") + CARTAS[i] + ".";
+    if (due.length) t += " ¡Bonita de " + lista(due) + "!";
+    return t;
+  }
+
+  /* ------------------------------ pantalla ------------------------------ */
+  function mostrar(i, animar) {
+    var c = $("carta");
+    if (i == null) {
+      $("cImg").hidden = true; $("dorso").hidden = false; $("nom").textContent = ""; $("bon").textContent = "";
+    } else {
+      $("cImg").src = img(i); $("cImg").alt = CARTAS[i]; $("cImg").hidden = false; $("dorso").hidden = true;
+      $("nom").textContent = (i + 1) + " · " + CARTAS[i];
+      var due = jugadores.filter(function (j) { return j.b === i; }).map(function (j) { return j.n; });
+      $("bon").textContent = due.length ? "Bonita de " + lista(due) : "";
+      if (animar) { c.classList.remove("pop"); void c.offsetWidth; c.classList.add("pop"); }
+    }
+    var lis = document.querySelectorAll(".jug li");
+    for (var k = 0; k < lis.length; k++) lis[k].classList.toggle("hit", i != null && +lis[k].dataset.b === i);
+  }
+  function pintarTablero() {
+    var salidas = {}, ult = pos >= 0 ? mazo[pos] : -1;
+    for (var k = 0; k <= pos; k++) salidas[mazo[k]] = 1;
+    $("tab").innerHTML = CARTAS.map(function (n, i) {
+      return "<figure class='" + (salidas[i] ? "on" : "") + (i === ult ? " ult" : "") + "'><img src='" + img(i) + "' alt='" + esc(n) + "' loading='lazy'><figcaption>" + (i + 1) + "</figcaption></figure>";
+    }).join("");
+    $("cnt").textContent = (pos + 1) + " / " + TOTAL;
+  }
+  function botones() {
+    $("bStart").textContent = corriendo ? "Barajar de nuevo" : "Comenzar corrida";
+    $("bPause").disabled = !corriendo; $("bPause").textContent = pausa ? "Reanudar" : "Pausar";
+    $("bNext").disabled = !corriendo; $("bRep").disabled = pos < 0;
+    $("bUndo").disabled = !corriendo || pos < 1; $("bLot").disabled = !corriendo;
+  }
+  function estado(t) { $("est").textContent = t; }
+
+  /* ------------------------------ juego ------------------------------ */
+  function barajar() {
+    var a = CARTAS.map(function (_, i) { return i; });
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a;
+  }
+  function programarSiguiente(t) {
+    if (t === turno && corriendo && !pausa && conf.auto) timer = setTimeout(cantar, conf.vel * 1000);
+  }
+  function cantar() {
+    clearTimeout(timer);
+    if (pos >= TOTAL - 1) { terminar("Se acabó la baraja. ¿Nadie hizo lotería?"); decir("Se acabó la baraja."); return; }
+    pos++;
+    var i = mazo[pos], t = ++turno;
+    mostrar(i, true); pintarTablero(); botones();
+    estado("Carta " + (pos + 1) + " de " + TOTAL);
+    decir(frase(i), function () { programarSiguiente(t); });
+  }
+  function comenzar() {
+    mazo = barajar(); pos = -1; corriendo = true; pausa = false;
+    bloquear(true); mantenerDespierto(true); $("mLot").classList.remove("show");
+    cantar();
+  }
+  function detener() { clearTimeout(timer); turno++; callar(); }
+  function terminar(msg) {
+    detener(); corriendo = false; pausa = false;
+    estado(msg); bloquear(false); botones(); mantenerDespierto(false);
+  }
+
+  /* ------------------------------ jugadores ------------------------------ */
+  function opciones(sel) {
+    return CARTAS.map(function (n, i) { return "<option value='" + i + "'" + (i === sel ? " selected" : "") + ">" + (i + 1) + ". " + n + "</option>"; }).join("");
+  }
+  function bloquear(b) { bloqueado = b; $("candado").hidden = !b; pintarJugadores(); }
+  function pintarJugadores() {
+    var dis = bloqueado ? " disabled" : "";
+    $("jug").innerHTML = jugadores.map(function (j, k) {
+      return "<li data-b='" + j.b + "'><img src='" + img(j.b) + "' alt=''><span class='n'>" + esc(j.n) + "</span>" +
+        "<select data-k='" + k + "' aria-label='Bonita de " + esc(j.n) + "'" + dis + ">" + opciones(j.b) + "</select>" +
+        "<button class='boton x' data-del='" + k + "' aria-label='Quitar a " + esc(j.n) + "'" + dis + ">×</button></li>";
+    }).join("");
+    $("vacio").hidden = jugadores.length > 0;
+    var campos = $("fAdd").querySelectorAll("input,select,button");
+    for (var k = 0; k < campos.length; k++) campos[k].disabled = bloqueado;
+    if (pos >= 0) mostrar(mazo[pos], false);
+    guardado.set("jugadores", jugadores);
+  }
+
+  /* ------------------------------ eventos ------------------------------ */
+  $("fAdd").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var n = $("jNom").value.trim();
+    if (!n || bloqueado) return;
+    jugadores.push({ n: n, b: +$("jBon").value });
+    $("jNom").value = ""; pintarJugadores(); $("jNom").focus();
+  });
+  $("jug").addEventListener("change", function (e) {
+    var k = e.target.dataset.k;
+    if (k != null && !bloqueado) { jugadores[+k].b = +e.target.value; pintarJugadores(); }
+  });
+  $("jug").addEventListener("click", function (e) {
+    var k = e.target.dataset.del;
+    if (k != null && !bloqueado) { jugadores.splice(+k, 1); pintarJugadores(); }
+  });
+
+  $("bStart").onclick = function () { detener(); decir(corriendo ? "Barajando de nuevo." : "¡Corre y se va!", comenzar); };
+  $("bPause").onclick = function () {
+    pausa = !pausa;
+    if (pausa) { detener(); estado("En pausa · carta " + (pos + 1) + " de " + TOTAL); }
+    else cantar();
+    botones();
+  };
+  $("bNext").onclick = function () { pausa = false; cantar(); };
+  $("bRep").onclick = function () {
+    if (pos < 0) return;
+    clearTimeout(timer);
+    var t = ++turno;
+    decir(frase(mazo[pos]), function () { programarSiguiente(t); });
+  };
+  $("bUndo").onclick = function () {
+    if (pos < 1) return;
+    detener(); pos--; pausa = true;
+    mostrar(mazo[pos], true); pintarTablero(); botones();
+    estado("En pausa · carta " + (pos + 1) + " de " + TOTAL);
+  };
+  $("bLot").onclick = function () {
+    detener(); pausa = true; botones();
+    decir("¡Lotería!"); bloquear(false);
+    estado("¡Lotería! Revisen la carta.");
+    $("mLot").classList.add("show"); $("mNueva").focus();
+  };
+  $("mNueva").onclick = function () { $("mLot").classList.remove("show"); decir("¡Corre y se va!", comenzar); };
+  $("mSeguir").onclick = function () { $("mLot").classList.remove("show"); bloquear(true); pausa = false; botones(); cantar(); };
+  $("mVer").onclick = function () {
+    $("mLot").classList.remove("show"); bloquear(false);
+    estado("En pausa · cambien bonitas si quieren, luego «Reanudar» o «Barajar de nuevo».");
+    $("tab").scrollIntoView({ behavior: "smooth" });
+  };
+
+  var vel = $("vel"), rate = $("rate");
+  function textos() { $("velT").textContent = conf.vel + " s"; $("rateT").textContent = (+conf.rate).toFixed(1) + "×"; }
+  vel.value = conf.vel; rate.value = conf.rate; $("auto").checked = conf.auto; $("dNum").checked = conf.dNum; textos();
+  vel.oninput = function () { conf.vel = +vel.value; guardado.set("vel", conf.vel); textos(); };
+  rate.oninput = function () { conf.rate = +rate.value; guardado.set("rate", conf.rate); textos(); };
+  $("auto").onchange = function (e) {
+    conf.auto = e.target.checked; guardado.set("auto", conf.auto);
+    if (conf.auto && corriendo && !pausa) { clearTimeout(timer); timer = setTimeout(cantar, conf.vel * 1000); }
+  };
+  $("dNum").onchange = function (e) { conf.dNum = e.target.checked; guardado.set("dNum", conf.dNum); };
+  $("voz").onchange = function () { var v = vozElegida(); if (v) { conf.voz = v.nombre; guardado.set("voz", v.nombre); } decir("La Estrella"); };
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && corriendo) mantenerDespierto(true); });
+
+  /* ------------------------------ inicio ------------------------------ */
+  (function papelPicado() {
+    var cont = $("papel"), html = "";
+    for (var i = 0; i < 30; i++) html += "<span class='bandera' style='color:" + COLORES_PAPEL[i % COLORES_PAPEL.length] + "'><svg viewBox='0 0 60 72' fill='currentColor'><use href='#bandera'></use></svg></span>";
+    cont.innerHTML = html;
+  })();
+  $("jBon").innerHTML = opciones(34);
+  cargarVoces();
+  if (synth && "onvoiceschanged" in synth) synth.onvoiceschanged = cargarVoces;
+  mostrar(null); pintarTablero(); pintarJugadores(); botones();
+  if (!TTS && !synth) estado("Este dispositivo no tiene voz: las cartas se mostrarán sin cantarse.");
+})();

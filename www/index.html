@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e4007c">
+<title>Loterías Mare · Cantor</title>
+<style>
+/* Loterías Mare · Cantor
+   Mismos colores y letra que Loterias-MARE-web (docs/css/estilos.css).
+   Sin fuentes ni archivos de internet: todo va dentro de la app. */
+:root{
+  --rosa:#e4007c;--rosa-oscuro:#b00060;--naranja:#f7941d;--amarillo:#ffc20e;--verde:#00a651;--turquesa:#00a3ad;--morado:#6b2c91;--rojo:#d7263d;
+  --papel:#fff4dc;--papel-2:#fbe6bd;--tarjeta:#fffdf7;--tinta:#2b1a12;--suave:#6e5646;--borde:#2b1a12;
+  --letra-carta:"Rockwell","Roboto Slab","Clarendon","Bookman Old Style",Georgia,serif;
+  --letra:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;--radio:14px}
+@media (prefers-color-scheme:dark){:root{--papel:#24141d;--papel-2:#2e1a26;--tarjeta:#33212b;--tinta:#fff1df;--suave:#d8bfae;--borde:#120a0e}}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--tinta);font:17px/1.45 var(--letra);background-color:var(--papel);
+  background-image:radial-gradient(circle at 20% 30%,rgba(228,0,124,.06) 0 2px,transparent 3px),radial-gradient(circle at 70% 80%,rgba(0,163,173,.06) 0 2px,transparent 3px),radial-gradient(circle at 50% 50%,rgba(255,194,14,.08) 0 2px,transparent 3px);
+  background-size:46px 46px,62px 62px,38px 38px;min-height:100vh;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-x:clip}
+/* papel picado */
+.papel-picado{position:relative;display:flex;justify-content:center;gap:4px;height:64px;overflow:hidden;padding-top:6px}
+.papel-picado::before{content:"";position:absolute;left:0;right:0;top:5px;height:2px;background:var(--tinta);opacity:.55}
+.bandera{flex:none;width:44px;height:54px;transform-origin:50% 0;animation:mecer 4s ease-in-out infinite;filter:drop-shadow(0 2px 1px rgba(0,0,0,.15))}
+.bandera:nth-child(even){animation-delay:-2s}.bandera svg{width:100%;height:100%;display:block}
+@keyframes mecer{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+/* cabecera */
+.cabecera{text-align:center;padding:0 16px}
+.titulo{margin:6px 0 0;font-family:var(--letra-carta);font-weight:900;line-height:.95;text-transform:uppercase}
+.titulo-chico{display:block;font-size:1rem;letter-spacing:.35em;color:var(--turquesa)}
+.titulo-grande{display:inline-block;font-size:2.5rem;letter-spacing:.04em;color:var(--rosa);text-shadow:3px 3px 0 var(--amarillo),5px 5px 0 var(--tinta)}
+/* estructura */
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;padding:16px;max-width:1100px;margin:auto}
+.tarjeta{background:var(--tarjeta);border:2px solid var(--borde);border-radius:var(--radio);padding:16px;box-shadow:4px 4px 0 var(--borde)}
+.tarjeta h2{font:900 1.3rem/1.1 var(--letra-carta);margin:0 0 12px;color:var(--rosa)}
+.full{grid-column:1/-1}
+/* carta cantada */
+.escenario{display:flex;flex-direction:column;align-items:center;gap:10px}
+.carta{width:min(100%,330px);aspect-ratio:560/893;border:4px solid #fff;outline:2px solid var(--borde);border-radius:10px;background:var(--papel-2);box-shadow:0 10px 24px rgba(43,26,18,.3);overflow:hidden;position:relative}
+.carta img{width:100%;height:100%;object-fit:cover;display:block}
+.carta .dorso{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:repeating-linear-gradient(45deg,var(--rosa) 0 14px,var(--rosa-oscuro) 14px 28px);color:#fff;text-align:center;font:900 2rem/1 var(--letra-carta);text-transform:uppercase;text-shadow:2px 2px 0 var(--tinta)}
+.carta .dorso small{font:600 .95rem var(--letra);text-transform:none;text-shadow:none;max-width:80%}
+.carta.pop{animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{from{transform:scale(.85) rotate(-4deg);opacity:.3}}
+.nombre{font:900 1.6rem/1.1 var(--letra-carta);text-align:center;text-transform:uppercase}
+.bonita{min-height:2.2em;text-align:center;font:900 1.2rem/1.2 var(--letra-carta);color:var(--rosa)}
+.bonita:not(:empty){background:var(--amarillo);color:var(--tinta);border:2px solid var(--borde);border-radius:999px;padding:.45em 1em;min-height:0}
+.estado{color:var(--suave);text-align:center;font-size:.95rem}
+/* controles */
+.ctrls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+.boton{min-height:50px;border-radius:12px;border:2px solid var(--borde);padding:8px 12px;font-weight:800;cursor:pointer;background:var(--papel-2);color:var(--tinta);box-shadow:3px 3px 0 var(--borde)}
+.boton:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--borde)}
+.boton:disabled{opacity:.4;box-shadow:none;transform:none}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--turquesa);outline-offset:2px}
+.b-principal{grid-column:1/-1;background:var(--amarillo);color:#2b1a12;font:900 1.2rem var(--letra-carta);text-transform:uppercase;min-height:58px}
+.b-tq{background:var(--turquesa);color:#fff}
+.b-loteria{grid-column:1/-1;background:var(--rosa);color:#fff;font:900 1.5rem var(--letra-carta);text-transform:uppercase;min-height:62px;text-shadow:2px 2px 0 var(--tinta)}
+.fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.fila label{flex:1 1 140px;color:var(--suave);font-size:.95rem}
+input[type=range]{flex:2 1 150px;accent-color:var(--rosa);height:44px}
+.sw{display:flex;align-items:center;gap:8px;min-height:44px;flex:1 1 160px}
+.sw input{width:22px;height:22px;accent-color:var(--rosa)}
+select,input[type=text]{min-height:46px;border-radius:10px;border:2px solid var(--borde);background:var(--papel);padding:6px 10px;width:100%}
+/* jugadores */
+.agregar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:8px}
+.jug{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.jug li{display:grid;grid-template-columns:40px minmax(0,.8fr) minmax(0,1.2fr) 44px;gap:8px;align-items:center;background:var(--papel);border:2px solid transparent;border-radius:12px;padding:6px}
+.jug li img{width:40px;height:64px;object-fit:cover;border-radius:4px;border:1px solid var(--borde)}
+.jug li.hit{border-color:var(--rosa);background:var(--amarillo);color:#2b1a12}
+.jug .n{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x{min-height:44px;padding:0;font-size:1.3rem;box-shadow:none}
+.aviso{color:var(--suave);margin:10px 0 0}
+.candado{background:var(--papel-2);border-radius:10px;padding:8px 10px;font-size:.9rem;margin:10px 0 0}
+/* tablero */
+.cnt{float:right;font:700 1rem var(--letra);color:var(--suave)}
+.tab{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px}
+.tab figure{margin:0;position:relative;aspect-ratio:560/893;border-radius:5px;overflow:hidden;border:1px solid var(--borde);background:var(--papel-2)}
+.tab img{width:100%;height:100%;object-fit:cover;display:block;filter:grayscale(1);opacity:.28}
+.tab .on img{filter:none;opacity:1}
+.tab .ult{outline:3px solid var(--rosa);outline-offset:1px}
+.tab figcaption{position:absolute;left:0;top:0;background:var(--tinta);color:var(--papel);font:700 11px/1 var(--letra);padding:3px 4px;border-bottom-right-radius:5px}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(43,26,18,.7);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+.modal.show{display:flex}
+.modal .tarjeta{max-width:420px;width:100%;text-align:center}
+.grito{font:900 2.4rem/1 var(--letra-carta);color:var(--rosa);text-transform:uppercase;text-shadow:3px 3px 0 var(--amarillo),5px 5px 0 var(--tinta);margin:4px 0 12px}
+.modal p{color:var(--suave)}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}.carta{width:min(74vw,320px)}}
+@media(max-width:420px){.agregar{grid-template-columns:minmax(0,1fr) auto}.agregar select{grid-column:1/-1;grid-row:2}}
+@media(prefers-reduced-motion:reduce){.bandera,.carta.pop{animation:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="bandera" viewBox="0 0 60 72"><path fill-rule="evenodd" d="M0 0H60V60L55 66 50 60 45 66 40 60 35 66 30 60 25 66 20 60 15 66 10 60 5 66 0 60Z M30 12L41 27 30 42 19 27Z M8 8h7v7H8Z M45 8h7v7h-7Z M8 40h7v7H8Z M45 40h7v7h-7Z M30 46l4 5-4 5-4-5Z M17 27l-5 3V24Z M43 27l5-3v6Z"/></symbol>
+</svg>
+<div id="papel" class="papel-picado" aria-hidden="true"></div>
+<header class="cabecera">
+  <h1 class="titulo"><span class="titulo-chico">Loterías</span><span class="titulo-grande">Mare</span></h1>
+</header>
+
+<main>
+  <section class="escenario">
+    <div class="carta" id="carta">
+      <img id="cImg" alt="" hidden>
+      <div class="dorso" id="dorso">¡Corre y<br>se va!<small>Agrega jugadores y su bonita, luego toca «Comenzar corrida».</small></div>
+    </div>
+    <div class="nombre" id="nom" aria-live="polite"></div>
+    <div class="bonita" id="bon" aria-live="polite"></div>
+    <div class="estado" id="est">Baraja lista · 54 cartas</div>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Controles</h2>
+    <div class="ctrls">
+      <button class="boton b-principal" id="bStart">Comenzar corrida</button>
+      <button class="boton" id="bPause" disabled>Pausar</button>
+      <button class="boton b-tq" id="bNext" disabled>Siguiente</button>
+      <button class="boton" id="bRep" disabled>Repetir carta</button>
+      <button class="boton" id="bUndo" disabled>Regresar una</button>
+      <button class="boton b-loteria" id="bLot" disabled>¡Lotería!</button>
+    </div>
+    <div class="fila"><label for="vel">Tiempo entre cartas: <b id="velT"></b></label><input type="range" id="vel" min="2" max="12" step="1"></div>
+    <div class="fila"><label for="rate">Velocidad de la voz: <b id="rateT"></b></label><input type="range" id="rate" min="0.6" max="1.4" step="0.1"></div>
+    <div class="fila" id="filaVoz"><label for="voz">Voz</label><select id="voz" style="flex:2 1 150px"></select></div>
+    <div class="fila"><label class="sw"><input type="checkbox" id="auto"> Cantar en automático</label><label class="sw"><input type="checkbox" id="dNum"> Decir el número</label></div>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Jugadores y su bonita</h2>
+    <form class="agregar" id="fAdd">
+      <input type="text" id="jNom" placeholder="Nombre" maxlength="24" autocomplete="off" aria-label="Nombre del jugador">
+      <select id="jBon" aria-label="Carta bonita"></select>
+      <button class="boton b-tq" type="submit">Agregar</button>
+    </form>
+    <p class="candado" id="candado" hidden>La corrida está en juego. Las bonitas se pueden cambiar cuando alguien grite ¡Lotería! o antes de la siguiente corrida.</p>
+    <ul class="jug" id="jug"></ul>
+    <p class="aviso" id="vacio">Aún no hay jugadores. Cada quien elige su carta bonita.</p>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Cartas salidas <span class="cnt" id="cnt">0 / 54</span></h2>
+    <div class="tab" id="tab"></div>
+  </section>
+</main>
+
+<div class="modal" id="mLot" role="dialog" aria-modal="true" aria-labelledby="mLotT">
+  <div class="tarjeta">
+    <p class="grito" id="mLotT">¡Lotería!</p>
+    <p>La baraja está detenida. Revisen la carta con el tablero de cartas salidas. Si alguien quiere cambiar su bonita, este es el momento.</p>
+    <div class="ctrls">
+      <button class="boton b-principal" id="mNueva">Nueva corrida</button>
+      <button class="boton" id="mSeguir">Fue falsa, seguir</button>
+      <button class="boton b-tq" id="mVer">Ver tablero</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
