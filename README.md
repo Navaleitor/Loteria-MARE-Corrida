@@ -3,7 +3,7 @@
 App para Android y iPhone que **canta la baraja** de la lotería en voz alta con las 54 figuras de Loterías Mare
 y avisa la **bonita** de cada jugador: «La Estrella. ¡Bonita de Ana!».
 
-**No necesita internet.** Las figuras, la pantalla y la voz van dentro de la app (la voz es la del propio teléfono).
+**No necesita internet.** Las figuras, la pantalla y la voz van dentro de la app.
 
 ## Cómo se usa
 
@@ -21,7 +21,14 @@ Otros controles: Pausar / Reanudar, Siguiente (modo manual), Repetir carta, Regr
 elegir voz, y decir también el número de la carta. Los jugadores y ajustes se guardan en el teléfono.
 La pantalla no se apaga mientras corre la baraja.
 
-### Voz sin internet
+### Voces
+En *Voz* se elige quién canta:
+- **Grabadas** (las que vienen puestas): son pistas de audio, una por carta, pensadas para **bocina Bluetooth**.
+  Entre carta y carta suena un fondo casi inaudible para que la bocina no se duerma. Los nombres de los jugadores
+  no están grabados: después de «¡Bonita!» los dice la voz del teléfono.
+- **Del teléfono**: la voz del sistema, como en la versión 1.0.
+
+### Voz del teléfono sin internet
 - **iPhone**: la voz en español ya viene incluida. Sube el volumen (suena aunque esté en modo silencio).
 - **Android**: usa el motor de voz del teléfono (Google). Para que funcione sin internet, revisa una vez en
   *Ajustes › Sistema › Idiomas › Salida de texto a voz › Motor de Google › Instalar datos de voz* que esté
@@ -60,12 +67,20 @@ python scripts/preparar_imagenes.py RUTA/Loterias-MARE-web/imagenes_loteria
 npx cap sync
 ```
 Los nombres que se cantan están en `www/js/app.js` (lista `CARTAS`, en el mismo orden que las imágenes).
+Si cambias un nombre, vuelve a generar las pistas de voz.
+
+## Cambiar las voces grabadas
+
+Las pistas están en `www/audio/v1` y `www/audio/v2`: `c1.mp3` … `c54.mp3` (cartas), `n1.mp3` … `n54.mp3` (números) y las frases
+`corre`, `barajando`, `loteria`, `acabo` y `bonita`. Puedes reemplazar cualquiera por una grabación tuya con el mismo nombre.
+Se generan con `scripts/generar_voces.py` (instrucciones al inicio del archivo) usando
+[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (modelo con licencia Apache-2.0), voces `ef_dora` y `em_alex`.
 
 ## Estructura
 ```
-www/                 la app (index.html, js/app.js, img/1..54.jpg)
+www/                 la app (index.html, js/app.js, img/1..54.jpg, audio/)
 android/, ios/       proyectos nativos (Capacitor 8)
 assets/              ícono y pantalla de inicio (fuente de @capacitor/assets)
-scripts/             preparar_imagenes.py
+scripts/             preparar_imagenes.py, generar_voces.py
 .github/workflows/   compila el APK en GitHub
 ```

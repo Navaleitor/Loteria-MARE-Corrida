@@ -1,7 +1,8 @@
 /* Loterías Mare · Cantor
    Canta la baraja de 54 cartas y avisa la bonita de cada jugador.
-   Funciona sin internet: en la app usa la voz nativa del teléfono (plugin TextToSpeech);
-   en un navegador usa speechSynthesis. */
+   Funciona sin internet. Canta con pistas grabadas (audio/v1, audio/v2), que suenan como cualquier música
+   y por eso salen por la bocina Bluetooth. También se puede elegir la voz del teléfono (plugin TextToSpeech
+   en la app, speechSynthesis en un navegador), que además dice los nombres de los jugadores. */
 (function () {
   "use strict";
 
@@ -21,7 +22,7 @@
 
   /* ------------------------------ estado ------------------------------ */
   var jugadores = guardado.get("jugadores", []);
-  var conf = { vel: guardado.get("vel", 4), rate: guardado.get("rate", 1), auto: guardado.get("auto", true), dNum: guardado.get("dNum", false), voz: guardado.get("voz", "") };
+  var conf = { vel: guardado.get("vel", 4), rate: guardado.get("rate", 1), auto: guardado.get("auto", true), dNum: guardado.get("dNum", false), grab: guardado.get("grab", "v1"), voz: guardado.get("voz", "") };
   var mazo = [], pos = -1, corriendo = false, pausa = false, bloqueado = false, timer = null, turno = 0;
   var bonitaPos = -1; // posición de la carta donde salió la primera bonita de la corrida (solo esa se anuncia)
 
@@ -44,17 +45,21 @@
   /* ------------------------------ voz ------------------------------ */
   var synth = !TTS && window.speechSynthesis ? window.speechSynthesis : null;
   var voces = []; // {nombre, lang, idx}
+  var GRABADAS = [{ id: "v1", nombre: "Mujer" }, { id: "v2", nombre: "Hombre" }];
 
   function ordenarVoces(v) {
     var pref = function (l) { l = (l || "").toLowerCase().replace("_", "-"); return l === "es-mx" ? 0 : l === "es-us" ? 1 : l.indexOf("es") === 0 ? 2 : 9; };
     return v.filter(function (x) { return pref(x.lang) < 9; }).sort(function (a, b) { return pref(a.lang) - pref(b.lang); });
   }
   function pintarVoces() {
-    var sel = $("voz");
-    if (!voces.length) { sel.innerHTML = "<option value=''>Voz en español del teléfono</option>"; return; }
-    sel.innerHTML = voces.map(function (v, k) { return "<option value='" + k + "'>" + esc(v.nombre) + " (" + esc(v.lang) + ")</option>"; }).join("");
+    var sel = $("voz"), hay = TTS || synth;
+    sel.innerHTML = "<optgroup label='Grabadas (para bocina Bluetooth)'>" +
+      GRABADAS.map(function (g) { return "<option value='" + g.id + "'>" + g.nombre + "</option>"; }).join("") + "</optgroup>" +
+      (!hay ? "" : "<optgroup label='Del teléfono'>" + (voces.length
+        ? voces.map(function (v, k) { return "<option value='" + k + "'>" + esc(v.nombre) + " (" + esc(v.lang) + ")</option>"; }).join("")
+        : "<option value='tel'>Voz en español del teléfono</option>") + "</optgroup>");
     var k = voces.findIndex(function (v) { return v.nombre === conf.voz; });
-    sel.value = k >= 0 ? k : 0;
+    sel.value = conf.grab || !hay ? (conf.grab || GRABADAS[0].id) : voces.length ? (k >= 0 ? k : 0) : "tel";
   }
   function cargarVoces() {
     if (TTS) {
@@ -70,11 +75,52 @@
   }
   function vozElegida() { return voces[+$("voz").value] || null; }
 
+  /* Pistas grabadas. "fondo" es un ruido casi inaudible que suena entre carta y carta: mantiene abierto el canal
+     de audio para que la bocina Bluetooth no se duerma y se coma el principio de la siguiente carta. */
+  var pista = new Audio(), fondo = new Audio("audio/fondo.mp3"), tFondo = null, tArranque = null;
+  fondo.loop = true; pista.preload = "auto";
+  function tocar(a) { var p = a.play(); return p && p.catch ? p : Promise.resolve(); }
+  function abrirCanal() { // devuelve cuántos ms esperar a que despierte la bocina
+    var dormida = fondo.paused;
+    clearTimeout(tFondo); tFondo = setTimeout(function () { fondo.pause(); }, 30000);
+    if (dormida) tocar(fondo).catch(function () {});
+    return dormida ? 600 : 0;
+  }
+  // Toca las pistas una tras otra. Llama a fin(true) al terminar, o a fin(false) si alguna no se pudo tocar.
+  function tocarPistas(nombres, fin) {
+    var k = 0, vigia = null;
+    function cerrar(ok) { clearTimeout(vigia); pista.onended = pista.onerror = null; fin(ok); }
+    function siguiente() {
+      clearTimeout(vigia);
+      if (k >= nombres.length) { cerrar(true); return; }
+      vigia = setTimeout(function () { cerrar(true); }, 6000); // por si el sistema nunca avisa que terminó
+      pista.src = "audio/" + conf.grab + "/" + nombres[k++] + ".mp3";
+      pista.defaultPlaybackRate = pista.playbackRate = +conf.rate;
+      tocar(pista).catch(function (e) { if (e && e.name === "NotAllowedError") cerrar(false); });
+    }
+    callarPista = function () { clearTimeout(vigia); pista.onended = pista.onerror = null; pista.pause(); };
+    pista.onended = siguiente; pista.onerror = function () { cerrar(false); };
+    tArranque = setTimeout(siguiente, abrirCanal());
+  }
+  var callarPista = function () {};
+
   function callar() {
+    clearTimeout(tArranque); callarPista();
     try { if (TTS) TTS.stop(); else if (synth) synth.cancel(); } catch (e) {}
   }
-  // Habla y llama a fin() cuando termina (o si falla). El "turno" evita que una voz vieja dispare la siguiente carta.
-  function decir(texto, fin) {
+  // Dice una frase con la voz elegida. "pistas" son sus grabaciones; "nombres" (opcional) son los jugadores de la
+  // bonita: no hay grabación para ellos, así que los dice la voz del teléfono después de la pista «¡Bonita!».
+  function decir(texto, pistas, fin, nombres) {
+    callar();
+    if (!conf.grab) { hablar(texto, fin); return; }
+    tocarPistas(pistas, function (ok) {
+      if (!ok) hablar(texto, fin);
+      else if (nombres && (TTS || synth)) hablar("De " + nombres + ".", fin);
+      else if (fin) fin();
+    });
+  }
+  // Voz del teléfono. Llama a fin() cuando termina (o si falla). El "turno" evita que una voz vieja dispare la siguiente carta.
+  function hablar(texto, fin) {
     var hecho = false;
     var listo = function () { if (!hecho) { hecho = true; clearTimeout(red); if (fin) fin(); } };
     var red = setTimeout(listo, texto.length * 120 / conf.rate + 2500); // por si el sistema nunca avisa
@@ -105,6 +151,10 @@
     var t = (conf.dNum ? (i + 1) + ". " : "") + CARTAS[i] + ".";
     if (due.length) t += " ¡Bonita de " + lista(due) + "!";
     return t;
+  }
+  function decirCarta(i, fin) {
+    var due = duenos(pos), p = (conf.dNum ? ["n" + (i + 1)] : []).concat("c" + (i + 1), due.length ? "bonita" : []);
+    decir(frase(i), p, fin, due.length ? lista(due) : "");
   }
 
   /* ------------------------------ pantalla ------------------------------ */
@@ -149,13 +199,13 @@
   }
   function cantar() {
     clearTimeout(timer);
-    if (pos >= TOTAL - 1) { terminar("Se acabó la baraja. ¿Nadie hizo lotería?"); decir("Se acabó la baraja."); return; }
+    if (pos >= TOTAL - 1) { terminar("Se acabó la baraja. ¿Nadie hizo lotería?"); decir("Se acabó la baraja.", ["acabo"]); return; }
     pos++;
     var i = mazo[pos], t = ++turno;
     if (bonitaPos < 0 && jugadores.some(function (j) { return j.b === i; })) bonitaPos = pos;
     mostrar(i, true); pintarTablero(); botones();
     estado("Carta " + (pos + 1) + " de " + TOTAL);
-    decir(frase(i), function () { programarSiguiente(t); });
+    decirCarta(i, function () { programarSiguiente(t); });
   }
   function comenzar() {
     mazo = barajar(); pos = -1; bonitaPos = -1; corriendo = true; pausa = false;
@@ -233,7 +283,7 @@
     if (k != null && !bloqueado) { jugadores.splice(+k, 1); pintarJugadores(); }
   });
 
-  $("bStart").onclick = function () { detener(); decir(corriendo ? "Barajando de nuevo." : "¡Corre y se va!", comenzar); };
+  $("bStart").onclick = function () { detener(); if (corriendo) decir("Barajando de nuevo.", ["barajando"], comenzar); else decir("¡Corre y se va!", ["corre"], comenzar); };
   $("bPause").onclick = function () {
     pausa = !pausa;
     if (pausa) { detener(); estado("En pausa · carta " + (pos + 1) + " de " + TOTAL); }
@@ -245,7 +295,7 @@
     if (pos < 0) return;
     clearTimeout(timer);
     var t = ++turno;
-    decir(frase(mazo[pos]), function () { programarSiguiente(t); });
+    decirCarta(mazo[pos], function () { programarSiguiente(t); });
   };
   $("bUndo").onclick = function () {
     if (pos < 1) return;
@@ -256,11 +306,11 @@
   };
   $("bLot").onclick = function () {
     detener(); pausa = true; botones();
-    decir("¡Lotería!"); bloquear(false);
+    decir("¡Lotería!", ["loteria"]); bloquear(false);
     estado("¡Lotería! Revisen la carta.");
     $("mLot").classList.add("show"); $("mNueva").focus();
   };
-  $("mNueva").onclick = function () { $("mLot").classList.remove("show"); decir("¡Corre y se va!", comenzar); };
+  $("mNueva").onclick = function () { $("mLot").classList.remove("show"); decir("¡Corre y se va!", ["corre"], comenzar); };
   $("mSeguir").onclick = function () { $("mLot").classList.remove("show"); bloquear(true); pausa = false; botones(); cantar(); };
   $("mVer").onclick = function () {
     $("mLot").classList.remove("show"); bloquear(false);
@@ -278,7 +328,13 @@
     if (conf.auto && corriendo && !pausa) { clearTimeout(timer); timer = setTimeout(cantar, conf.vel * 1000); }
   };
   $("dNum").onchange = function (e) { conf.dNum = e.target.checked; guardado.set("dNum", conf.dNum); };
-  $("voz").onchange = function () { var v = vozElegida(); if (v) { conf.voz = v.nombre; guardado.set("voz", v.nombre); } decir("La Estrella"); };
+  $("voz").onchange = function () {
+    var id = $("voz").value, v = vozElegida();
+    conf.grab = GRABADAS.some(function (g) { return g.id === id; }) ? id : ""; guardado.set("grab", conf.grab);
+    if (v) { conf.voz = v.nombre; guardado.set("voz", v.nombre); }
+    if (corriendo && !pausa) return; // en plena corrida la voz nueva entra en la siguiente carta
+    decir("La Estrella", ["c35"]);
+  };
   document.addEventListener("visibilitychange", function () { if (!document.hidden && corriendo) mantenerDespierto(true); });
 
   /* ------------------------------ inicio ------------------------------ */
@@ -291,5 +347,4 @@
   cargarVoces();
   if (synth && "onvoiceschanged" in synth) synth.onvoiceschanged = cargarVoces;
   mostrar(null); pintarTablero(); pintarJugadores(); botones();
-  if (!TTS && !synth) estado("Este dispositivo no tiene voz: las cartas se mostrarán sin cantarse.");
 })();
