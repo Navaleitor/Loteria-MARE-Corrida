@@ -1,6 +1,6 @@
 /* Loterías Mare · Cantor
    Canta la baraja de 54 cartas y avisa la bonita de cada jugador.
-   Funciona sin internet. Canta con pistas grabadas (audio/v1, audio/v2), que suenan como cualquier música
+   Funciona sin internet. Canta con pistas grabadas (audio/edu, audio/marta), que suenan como cualquier música
    y por eso salen por la bocina Bluetooth. También se puede elegir la voz del teléfono (plugin TextToSpeech
    en la app, speechSynthesis en un navegador), que además dice los nombres de los jugadores. */
 (function () {
@@ -22,7 +22,7 @@
 
   /* ------------------------------ estado ------------------------------ */
   var jugadores = guardado.get("jugadores", []);
-  var conf = { vel: guardado.get("vel", 4), rate: guardado.get("rate", 1), auto: guardado.get("auto", true), dNum: guardado.get("dNum", false), grab: guardado.get("grab", "v1"), voz: guardado.get("voz", "") };
+  var conf = { vel: guardado.get("vel", 4), rate: guardado.get("rate", 1), auto: guardado.get("auto", true), dNum: guardado.get("dNum", false), grab: guardado.get("grab", "edu"), voz: guardado.get("voz", "") };
   var mazo = [], pos = -1, corriendo = false, pausa = false, bloqueado = false, timer = null, turno = 0;
   var bonitaPos = -1; // posición de la carta donde salió la primera bonita de la corrida (solo esa se anuncia)
 
@@ -45,21 +45,20 @@
   /* ------------------------------ voz ------------------------------ */
   var synth = !TTS && window.speechSynthesis ? window.speechSynthesis : null;
   var voces = []; // {nombre, lang, idx}
-  var GRABADAS = [{ id: "v1", nombre: "Mujer" }, { id: "v2", nombre: "Hombre" }];
+  var GRABADAS = [{ id: "edu", nombre: "Edu" }, { id: "marta", nombre: "Marta" }];
+  function esGrabada(id) { return GRABADAS.some(function (g) { return g.id === id; }); }
+  if (conf.grab && !esGrabada(conf.grab)) conf.grab = GRABADAS[0].id; // voces de versiones anteriores
 
   function ordenarVoces(v) {
     var pref = function (l) { l = (l || "").toLowerCase().replace("_", "-"); return l === "es-mx" ? 0 : l === "es-us" ? 1 : l.indexOf("es") === 0 ? 2 : 9; };
     return v.filter(function (x) { return pref(x.lang) < 9; }).sort(function (a, b) { return pref(a.lang) - pref(b.lang); });
   }
   function pintarVoces() {
-    var sel = $("voz"), hay = TTS || synth;
-    sel.innerHTML = "<optgroup label='Grabadas (para bocina Bluetooth)'>" +
-      GRABADAS.map(function (g) { return "<option value='" + g.id + "'>" + g.nombre + "</option>"; }).join("") + "</optgroup>" +
-      (!hay ? "" : "<optgroup label='Del teléfono'>" + (voces.length
-        ? voces.map(function (v, k) { return "<option value='" + k + "'>" + esc(v.nombre) + " (" + esc(v.lang) + ")</option>"; }).join("")
-        : "<option value='tel'>Voz en español del teléfono</option>") + "</optgroup>");
-    var k = voces.findIndex(function (v) { return v.nombre === conf.voz; });
-    sel.value = conf.grab || !hay ? (conf.grab || GRABADAS[0].id) : voces.length ? (k >= 0 ? k : 0) : "tel";
+    var hay = TTS || synth;
+    $("voz").innerHTML = GRABADAS.map(function (g) { return "<option value='" + g.id + "'>" + g.nombre + "</option>"; }).join("") +
+      (hay ? "<option value=''>Voz del teléfono</option>" : "");
+    if (!hay && !conf.grab) conf.grab = GRABADAS[0].id;
+    $("voz").value = conf.grab;
   }
   function cargarVoces() {
     if (TTS) {
@@ -73,7 +72,8 @@
       pintarVoces();
     } else pintarVoces();
   }
-  function vozElegida() { return voces[+$("voz").value] || null; }
+  // La voz del teléfono: la que se haya elegido en una versión anterior o, si no, la primera en español (México va antes).
+  function vozElegida() { return voces.find(function (v) { return v.nombre === conf.voz; }) || voces[0] || null; }
 
   /* Pistas grabadas. "fondo" es un ruido casi inaudible que suena entre carta y carta: mantiene abierto el canal
      de audio para que la bocina Bluetooth no se duerma y se coma el principio de la siguiente carta. */
@@ -329,9 +329,7 @@
   };
   $("dNum").onchange = function (e) { conf.dNum = e.target.checked; guardado.set("dNum", conf.dNum); };
   $("voz").onchange = function () {
-    var id = $("voz").value, v = vozElegida();
-    conf.grab = GRABADAS.some(function (g) { return g.id === id; }) ? id : ""; guardado.set("grab", conf.grab);
-    if (v) { conf.voz = v.nombre; guardado.set("voz", v.nombre); }
+    conf.grab = $("voz").value; guardado.set("grab", conf.grab);
     if (corriendo && !pausa) return; // en plena corrida la voz nueva entra en la siguiente carta
     decir("La Estrella", ["c35"]);
   };

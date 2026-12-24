@@ -1,36 +1,35 @@
-"""Genera las pistas de voz de la app (www/audio/<voz>/*.mp3) con Kokoro, una voz sintética libre que corre en tu PC.
+"""Genera las pistas de voz de la app (www/audio/<voz>/*.mp3) clonando la voz de una grabación, sin salir de tu PC.
 
-    pip install kokoro-onnx lameenc
-    python scripts/generar_voces.py CARPETA_MODELOS [v1|v2] [pistas...]
+    pip install qwen-tts lameenc librosa      (y torch con CUDA: necesita tarjeta NVIDIA)
+    python scripts/generar_voces.py MODELO WHISPER REFERENCIAS VOZ [pistas...]
 
-CARPETA_MODELOS debe tener kokoro-v1.0.onnx y voices-v1.0.bin, que se descargan de
-https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
+MODELO       carpeta de Qwen/Qwen3-TTS-12Hz-1.7B-Base (Hugging Face, Apache-2.0)
+WHISPER      carpeta de openai/whisper-large-v3-turbo: escucha las tomas y elige la que mejor se entiende
+REFERENCIAS  carpeta con ref_<voz>.wav (10 a 20 s de la persona hablando) y ref_<voz>.txt (lo que dice, exacto)
+VOZ          edu, marta, ...
+
+Las grabaciones de referencia NO van en el repositorio. Usa solo voces de personas que dieron su permiso.
 Los nombres de las cartas se leen de www/js/app.js (lista CARTAS).
 """
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import lameenc
+import librosa
 import numpy as np
-from kokoro_onnx import Kokoro
+import torch
+from qwen_tts import Qwen3TTSModel
+from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
 RAIZ = Path(__file__).resolve().parent.parent
-VOCES = {"v1": "ef_dora", "v2": "em_alex"}  # mujer, hombre
+TOMAS = 4      # tomas de cada pista por ronda
+RONDAS = 3     # rondas extra para las que no se entendieron
+LOTE = 20      # tomas a la vez; si la memoria de la tarjeta se llena, baja este número
 # Cartas cuya escritura se lee mal: aquí va como se pronuncian.
 PRONUNCIAR = {"El Violoncello": "El Violonchelo"}
-VELOCIDAD = 0.9
-# Pistas que se entienden mejor a otra velocidad; con True, además, dichas con exclamación.
-AJUSTES = {
-    "v1": {"c3": 1.0, "c4": 1.0, "c9": 0.82, "c10": 1.0, "c15": 1.0, "c25": 0.82,
-           "c33": 1.0, "n3": 1.0, "n6": 0.82, "n8": (1.0, True), "n11": 1.0, "n13": (1.0, True),
-           "n20": 0.82},
-    "v2": {"c4": (1.0, True), "c8": 0.75, "c10": 1.0, "c11": 1.0, "c15": 0.82, "c21": 0.75,
-           "c31": 0.75, "c33": 1.0, "c38": 0.82, "c52": 0.82, "c54": 1.0, "n1": 1.0,
-           "n5": (0.82, True), "n8": (1.0, True), "n11": (1.0, True), "n12": 1.0, "n15": 1.0, "n16": 1.0,
-           "n20": 1.0, "n21": 0.82},
-}
 FRASES = {
     "corre": "¡Corre y se va!",
     "barajando": "Barajando de nuevo.",
@@ -82,29 +81,75 @@ def guardar_mp3(ruta, a, hz, kbps=64):
     ruta.write_bytes(bytes(e.encode(pcm)) + bytes(e.flush()))
 
 
+def sonido(s):
+    """Texto reducido a como suena, para comparar sin que importen ortografía, acentos ni números en cifra."""
+    s = re.sub(r"\d+", lambda m: numero(int(m[0])) if int(m[0]) < 60 else m[0], s.lower()).replace("ñ", "ni")
+    s = re.sub("[^a-z]", "", unicodedata.normalize("NFD", s))
+    for a, b in (("ch", "#"), ("ce", "se"), ("ci", "si"), ("z", "s"), ("v", "b"), ("ll", "y"), ("qu", "k"), ("c", "k"), ("h", "")):
+        s = s.replace(a, b)
+    return s
+
+
+class Oido:
+    def __init__(self, carpeta):
+        self.p = WhisperProcessor.from_pretrained(carpeta)
+        self.m = WhisperForConditionalGeneration.from_pretrained(carpeta, dtype=torch.float16).cuda().eval()
+        self.p.tokenizer.set_prefix_tokens(language="es", task="transcribe", predict_timestamps=False)
+
+    @torch.no_grad()
+    def calificar(self, audios, hz, textos):
+        """Por cada audio: (se entendió, qué tan probable es que diga el texto, lo que oyó)."""
+        a16 = [np.pad(librosa.resample(a, orig_sr=hz, target_sr=16000), 5000) for a in audios]
+        x = self.p(a16, sampling_rate=16000, return_tensors="pt").input_features.cuda().half()
+        oido = self.p.batch_decode(self.m.generate(x, language="es", task="transcribe", max_new_tokens=16),
+                                   skip_special_tokens=True)
+        r = []
+        for k, t in enumerate(textos):
+            ids = torch.tensor([self.p.tokenizer(" " + t).input_ids]).cuda()
+            lp = self.m(input_features=x[k:k + 1], decoder_input_ids=ids[:, :-1]).logits.float().log_softmax(-1)
+            r.append((sonido(oido[k]) == sonido(t), lp[0].gather(1, ids[0, 1:, None])[3:].mean().item(), oido[k].strip()))
+        return r
+
+
 def main():
-    modelos = Path(sys.argv[1])
+    modelo, whisper, refs, voz = sys.argv[1:5]
     lineas = {f"c{i}": PRONUNCIAR.get(n, n) + "." for i, n in enumerate(cartas(), 1)}
     lineas.update({f"n{i}": numero(i).capitalize() + "." for i in range(1, len(cartas()) + 1)})
     lineas.update(FRASES)
-    solo = sys.argv[3:]
-    voz = Kokoro(str(modelos / "kokoro-v1.0.onnx"), str(modelos / "voices-v1.0.bin"))
-    for clave in sys.argv[2:3] or VOCES:
-        destino = RAIZ / "www/audio" / clave
-        destino.mkdir(parents=True, exist_ok=True)
-        for nombre, texto in lineas.items():
-            if solo and nombre not in solo:
-                continue
-            vel = AJUSTES[clave].get(nombre, VELOCIDAD)
-            if isinstance(vel, tuple):
-                vel, texto = vel[0], "¡" + texto.rstrip(".") + "!"
-            audio, hz = voz.create(texto, voice=VOCES[clave], speed=vel, lang="es-419")
-            guardar_mp3(destino / f"{nombre}.mp3", limpiar(audio, hz), hz)
-        print(clave, len(solo or lineas), "pistas")
-    # Ruido casi inaudible (-66 dB) que se repite entre cartas para que la bocina Bluetooth no se duerma.
-    hz = 24000
-    ruido = np.random.default_rng(1).normal(0, 0.0005, hz * 10)
-    guardar_mp3(RAIZ / "www/audio/fondo.mp3", ruido, hz, 32)
+    if sys.argv[5:]:
+        lineas = {k: lineas[k] for k in sys.argv[5:]}
+    torch.manual_seed(7)
+    tts = Qwen3TTSModel.from_pretrained(modelo, device_map="cuda:0", dtype=torch.bfloat16)
+    oido = Oido(whisper)
+    ref = Path(refs) / f"ref_{voz}.wav"
+    clon = tts.create_voice_clone_prompt(ref_audio=str(ref), ref_text=ref.with_suffix(".txt").read_text(encoding="utf-8").strip())
+    destino = RAIZ / "www/audio" / voz
+    destino.mkdir(parents=True, exist_ok=True)
+    mejor = {}
+    faltan = list(lineas)
+    for ronda in range(1 + RONDAS):
+        lote = [k for k in faltan for _ in range(TOMAS)]
+        for b in range(0, len(lote), LOTE):
+            ks = lote[b:b + LOTE]
+            textos = [lineas[k] for k in ks]
+            audios, hz = tts.generate_voice_clone(text=textos, language=["Spanish"] * len(ks), voice_clone_prompt=clon,
+                                                  max_new_tokens=60)
+            audios = [limpiar(np.asarray(a, dtype=np.float32), hz) for a in audios]
+            for k, a, (ok, lp, h) in zip(ks, audios, oido.calificar(audios, hz, textos)):
+                ok = ok and len(a) < 2.6 * hz
+                if k not in mejor or (ok, lp) > mejor[k][:2]:
+                    mejor[k] = (ok, lp, h, a, hz)
+            torch.cuda.empty_cache()
+            print(f"  {min(b + LOTE, len(lote))}/{len(lote)} tomas", flush=True)
+        faltan = [k for k in lineas if not mejor[k][0]]
+        print("ronda", ronda + 1, "sin entender:", faltan, flush=True)
+        if not faltan:
+            break
+    for k, (ok, lp, h, a, hz) in mejor.items():
+        guardar_mp3(destino / f"{k}.mp3", a, hz)
+        if not ok or lp < -1.2:
+            print("revisar", k, lineas[k], "| se oyó:", h, round(lp, 2))
+    print(voz, len(mejor), "pistas")
 
 
 if __name__ == "__main__":

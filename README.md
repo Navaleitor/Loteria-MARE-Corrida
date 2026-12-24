@@ -23,10 +23,10 @@ La pantalla no se apaga mientras corre la baraja.
 
 ### Voces
 En *Voz* se elige quién canta:
-- **Grabadas** (las que vienen puestas): son pistas de audio, una por carta, pensadas para **bocina Bluetooth**.
+- **Edu** y **Marta**: son pistas de audio, una por carta, pensadas para **bocina Bluetooth**.
   Entre carta y carta suena un fondo casi inaudible para que la bocina no se duerma. Los nombres de los jugadores
   no están grabados: después de «¡Bonita!» los dice la voz del teléfono.
-- **Del teléfono**: la voz del sistema, como en la versión 1.0.
+- **Voz del teléfono**: la voz del sistema, como en la versión 1.0.
 
 ### Voz del teléfono sin internet
 - **iPhone**: la voz en español ya viene incluida. Sube el volumen (suena aunque esté en modo silencio).
@@ -71,10 +71,10 @@ Si cambias un nombre, vuelve a generar las pistas de voz.
 
 ## Cambiar las voces grabadas
 
-Las pistas están en `www/audio/v1` y `www/audio/v2`: `c1.mp3` … `c54.mp3` (cartas), `n1.mp3` … `n54.mp3` (números) y las frases
+Las pistas están en `www/audio/edu` y `www/audio/marta`: `c1.mp3` … `c54.mp3` (cartas), `n1.mp3` … `n54.mp3` (números) y las frases
 `corre`, `barajando`, `loteria`, `acabo` y `bonita`. Puedes reemplazar cualquiera por una grabación tuya con el mismo nombre.
-Se generan con `scripts/generar_voces.py` (instrucciones al inicio del archivo) usando
-[Kokoro](https://github.com/thewh1teagle/kokoro-onnx) (modelo con licencia Apache-2.0), voces `ef_dora` y `em_alex`.
+Son voces sintéticas hechas a partir de grabaciones de Edu y Marta con `scripts/generar_voces.py` (instrucciones al inicio del
+archivo) y [Qwen3-TTS](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base) (Apache-2.0). Usa solo voces de quien dio su permiso.
 
 ## Estructura
 ```
