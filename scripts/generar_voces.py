@@ -7,9 +7,10 @@ MODELO       carpeta de Qwen/Qwen3-TTS-12Hz-1.7B-Base (Hugging Face, Apache-2.0)
 WHISPER      carpeta de openai/whisper-large-v3-turbo: escucha las tomas y elige la que mejor se entiende
 REFERENCIAS  carpeta con ref_<voz>.wav (10 a 20 s de la persona hablando) y ref_<voz>.txt (lo que dice, exacto)
 VOZ          edu, marta, ...
+pistas       c1, n1, corre, x-lupita...; "nombres" son todos los nombres de jugadores. Sin nada, se hacen todas.
 
 Las grabaciones de referencia NO van en el repositorio. Usa solo voces de personas que dieron su permiso.
-Los nombres de las cartas se leen de www/js/app.js (lista CARTAS).
+Los nombres de las cartas se leen de www/js/app.js (lista CARTAS) y los de jugadores de www/js/nombres.js.
 """
 import json
 import re
@@ -27,15 +28,21 @@ from transformers import WhisperForConditionalGeneration, WhisperProcessor
 RAIZ = Path(__file__).resolve().parent.parent
 TOMAS = 4      # tomas de cada pista por ronda
 RONDAS = 3     # rondas extra para las que no se entendieron
-LOTE = 20      # tomas a la vez; si la memoria de la tarjeta se llena, baja este número
+LOTE = 10      # tomas a la vez; si la memoria de la tarjeta se llena, baja este número
 # Cartas cuya escritura se lee mal: aquí va como se pronuncian.
-PRONUNCIAR = {"El Violoncello": "El Violonchelo"}
+PRONUNCIAR = {
+    "El Violoncello": "El Violonchelo", "Ximena": "Jimena", "Xime": "Jime", "Xavier": "Javier", "Jair": "Yaír", "Yahir": "Yaír",
+    "Jacqueline": "Yáquelin", "Jaqui": "Yaqui", "Janet": "Yanet", "Jonathan": "Yónatan", "Jessica": "Yésica", "Jimmy": "Yimi",
+    "Jerry": "Yerri", "Junior": "Yúnior", "Angie": "Ángie", "Richi": "Ríchi", "Brayan": "Bráyan", "Vero": "Véro",
+}
 FRASES = {
     "corre": "¡Corre y se va!",
     "barajando": "Barajando de nuevo.",
     "loteria": "¡Lotería!",
     "acabo": "Se acabó la baraja.",
     "bonita": "¡Bonita!",
+    "bonitade": "Bonita de.",
+    "yde": "Y de.",
 }
 UNIDADES = ("cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciséis "
             "diecisiete dieciocho diecinueve veinte veintiuno veintidós veintitrés veinticuatro veinticinco "
@@ -53,6 +60,17 @@ def numero(n):
 def cartas():
     js = (RAIZ / "www/js/app.js").read_text(encoding="utf-8")
     return json.loads(re.search(r"var CARTAS = (\[.*?\]);", js, re.S).group(1))
+
+
+def nombres():
+    js = (RAIZ / "www/js/nombres.js").read_text(encoding="utf-8")
+    return json.loads(re.search(r"var NOMBRES_GRABADOS = (\[.*?\]);", js, re.S).group(1))
+
+
+def archivo(nombre):
+    """Lupita -> x-lupita, María José -> x-maria-jose (igual que en app.js)."""
+    s = "".join(c for c in unicodedata.normalize("NFD", nombre.lower()) if not unicodedata.combining(c))
+    return "x-" + "-".join(re.sub("[^a-z0-9]", " ", s).split())
 
 
 def limpiar(a, hz):
@@ -85,9 +103,9 @@ def sonido(s):
     """Texto reducido a como suena, para comparar sin que importen ortografía, acentos ni números en cifra."""
     s = re.sub(r"\d+", lambda m: numero(int(m[0])) if int(m[0]) < 60 else m[0], s.lower()).replace("ñ", "ni")
     s = re.sub("[^a-z]", "", unicodedata.normalize("NFD", s))
-    for a, b in (("ch", "#"), ("ce", "se"), ("ci", "si"), ("z", "s"), ("v", "b"), ("ll", "y"), ("qu", "k"), ("c", "k"), ("h", "")):
+    for a, b in (("ch", "#"), ("sh", "#"), ("ph", "f"), ("ge", "je"), ("gi", "ji"), ("gue", "ge"), ("gui", "gi"), ("x", "j"), ("w", "u"), ("ce", "se"), ("ci", "si"), ("z", "s"), ("v", "b"), ("ll", "y"), ("qu", "k"), ("c", "k"), ("h", ""), ("y", "i")):
         s = s.replace(a, b)
-    return s
+    return re.sub(r"(.)\1+", r"\1", s)
 
 
 class Oido:
@@ -116,8 +134,11 @@ def main():
     lineas = {f"c{i}": PRONUNCIAR.get(n, n) + "." for i, n in enumerate(cartas(), 1)}
     lineas.update({f"n{i}": numero(i).capitalize() + "." for i in range(1, len(cartas()) + 1)})
     lineas.update(FRASES)
+    escritura = {archivo(n): n for n in nombres()}
+    lineas.update({k: PRONUNCIAR.get(n, n) + "." for k, n in escritura.items()})
     if sys.argv[5:]:
-        lineas = {k: lineas[k] for k in sys.argv[5:]}
+        pedidas = [k for p in sys.argv[5:] for k in (escritura if p == "nombres" else [p])]
+        lineas = {k: lineas[k] for k in pedidas}
     torch.manual_seed(7)
     tts = Qwen3TTSModel.from_pretrained(modelo, device_map="cuda:0", dtype=torch.bfloat16)
     oido = Oido(whisper)
@@ -134,9 +155,10 @@ def main():
             textos = [lineas[k] for k in ks]
             audios, hz = tts.generate_voice_clone(text=textos, language=["Spanish"] * len(ks), voice_clone_prompt=clon,
                                                   max_new_tokens=60)
+            torch.cuda.empty_cache()
             audios = [limpiar(np.asarray(a, dtype=np.float32), hz) for a in audios]
             for k, a, (ok, lp, h) in zip(ks, audios, oido.calificar(audios, hz, textos)):
-                ok = ok and len(a) < 2.6 * hz
+                ok = (ok or sonido(h) == sonido(escritura.get(k, lineas[k]))) and len(a) < 2.6 * hz
                 if k not in mejor or (ok, lp) > mejor[k][:2]:
                     mejor[k] = (ok, lp, h, a, hz)
             torch.cuda.empty_cache()

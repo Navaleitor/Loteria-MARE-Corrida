@@ -108,14 +108,14 @@
     clearTimeout(tArranque); callarPista();
     try { if (TTS) TTS.stop(); else if (synth) synth.cancel(); } catch (e) {}
   }
-  // Dice una frase con la voz elegida. "pistas" son sus grabaciones; "nombres" (opcional) son los jugadores de la
-  // bonita: no hay grabación para ellos, así que los dice la voz del teléfono después de la pista «¡Bonita!».
-  function decir(texto, pistas, fin, nombres) {
+  // Dice una frase con la voz elegida. "pistas" son sus grabaciones; "resto" (opcional) es lo que no está
+  // grabado (nombres de jugadores fuera de la lista): lo dice la voz del teléfono después de las pistas.
+  function decir(texto, pistas, fin, resto) {
     callar();
     if (!conf.grab) { hablar(texto, fin); return; }
     tocarPistas(pistas, function (ok) {
       if (!ok) hablar(texto, fin);
-      else if (nombres && (TTS || synth)) hablar("De " + nombres + ".", fin);
+      else if (resto && (TTS || synth)) hablar(resto, fin);
       else if (fin) fin();
     });
   }
@@ -140,6 +140,30 @@
     } else setTimeout(listo, 1200);
   }
 
+  // Pistas que dicen un nombre ("Tía Lupita" -> x-tia, x-lupita; "Mesa 3" -> x-mesa, n3), o null si le falta alguna palabra.
+  var CON_PISTA = {};
+  NOMBRES_GRABADOS.forEach(function (n) { CON_PISTA[normal(n)] = true; });
+  function pistasDeNombre(nombre) {
+    var w = normal(nombre).split(" "), r = [], k = 0;
+    while (k < w.length) {
+      var dos = w.slice(k, k + 2).join(" ");
+      if (k + 1 < w.length && CON_PISTA[dos] === true) { r.push("x-" + dos.replace(" ", "-")); k += 2; }
+      else if (CON_PISTA[w[k]] === true) r.push("x-" + w[k++]);
+      else if (/^[1-9]\d?$/.test(w[k]) && +w[k] <= CARTAS.length) r.push("n" + w[k++]);
+      else return null;
+    }
+    return r;
+  }
+  // «Bonita de Ana y de Luis»: primero los nombres grabados; los demás quedan en "resto" para la voz del teléfono.
+  function anunciarBonita(due) {
+    var pistas = [], faltan = [];
+    due.forEach(function (n) {
+      var p = pistasDeNombre(n);
+      if (p) pistas = pistas.concat(pistas.length ? "yde" : "bonitade", p); else faltan.push(n);
+    });
+    return { resto: faltan.length ? (pistas.length ? "Y de " : "De ") + lista(faltan) + "." : "", pistas: pistas.length ? pistas : ["bonita"] };
+  }
+
   // Dueños de la bonita de la carta en la posición p, pero solo si es la primera bonita de la corrida.
   function duenos(p) {
     if (p < 0 || (bonitaPos >= 0 && bonitaPos !== p)) return [];
@@ -153,8 +177,8 @@
     return t;
   }
   function decirCarta(i, fin) {
-    var due = duenos(pos), p = (conf.dNum ? ["n" + (i + 1)] : []).concat("c" + (i + 1), due.length ? "bonita" : []);
-    decir(frase(i), p, fin, due.length ? lista(due) : "");
+    var due = duenos(pos), b = due.length ? anunciarBonita(due) : { pistas: [], resto: "" };
+    decir(frase(i), (conf.dNum ? ["n" + (i + 1)] : []).concat("c" + (i + 1), b.pistas), fin, b.resto);
   }
 
   /* ------------------------------ pantalla ------------------------------ */
