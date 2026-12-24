@@ -50,5 +50,6 @@ var NOMBRES_GRABADOS = [
   "Santos", "Saúl", "Sebastián", "Sebas", "Tomás", "Ulises", "Vicente", "Chente", "Xavier", "Yahir",
   "Güero", "Güera", "Güerita", "Flaco", "Flaca", "Gordo", "Gorda", "Gordita", "Negra", "Negrita",
   "Negro", "Morena", "Moreno", "Chaparro", "Chata", "Chato", "Chino", "China", "Chiquita", "Peque",
-  "Pelón", "Reina", "Princesa", "Jefa", "Jefe", "Campeón", "Titi", "Nana", "Pili", "Junior"
+  "Pelón", "Reina", "Princesa", "Jefa", "Jefe", "Campeón", "Titi", "Nana", "Pili", "Junior",
+  "Alondra", "Yisel", "Kenia"
 ];

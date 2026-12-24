@@ -25,7 +25,7 @@ La pantalla no se apaga mientras corre la baraja.
 En *Voz* se elige quién canta:
 - **Edu** y **Marta**: son pistas de audio, una por carta, pensadas para **bocina Bluetooth**.
   Entre carta y carta suena un fondo casi inaudible para que la bocina no se duerma. También dicen el nombre
-  del jugador en la bonita si está entre los 500 grabados (`www/js/nombres.js`), solo o combinado: `Lupita`, `Tía Lupita`,
+  del jugador en la bonita si está entre los 503 grabados (`www/js/nombres.js`), solo o combinado: `Lupita`, `Tía Lupita`,
   `Mesa 3`. Los que no están los dice la voz del teléfono.
 - **Voz del teléfono**: la voz del sistema, como en la versión 1.0.
 
